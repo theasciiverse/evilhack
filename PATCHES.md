@@ -82,3 +82,10 @@ what the build needed:
   their own, without `sh.exe`, which would make make use sh.
 - `TARGET_CPU=x64` and an empty `RESTARGET` (the makefile hard-codes a
   32-bit x86 resource).
+
+- **macOS archives carried over.** The macOS archives in v0.9.3-av.3 are the ones
+  from v0.9.3-av.2, unchanged: this release changed nothing the Mac build compiles
+  (Windows-only code, behind `_WIN32`), and GitHub's Mac runners were
+  oversubscribed. The workflow's `macos` job is off (`if: ${{ false }}`)
+  and `macos-carry` downloads them instead; remove the `if` to build them
+  again.
