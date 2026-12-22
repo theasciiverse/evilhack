@@ -51,3 +51,21 @@ nobody may use debug (wizard) mode, anyone may use explore mode;
 dumplogs go to the playground's `dumplog/` folder; the server-only lines
 (live log, HTML dumps, gdb paths) and the hardfought support line are
 left out. Your own options go in `~/.evilhackrc`.
+
+## Not built
+
+- Windows (tried 2026-12-22, not built): EvilHack's Windows console
+  port builds with NetHack 3.6's `sys/winnt/Makefile.gcc`, run from cmd
+  as `sys/winnt/Install.nt` says (`nhsetup.bat`, then `mingw32-make -f
+  Makefile.gcc install`). Five CI rounds on `windows-2025` (MSYS2 UCRT64
+  gcc) and `windows-11-arm` (CLANGARM64 clang), with `TARGET_CPU=x64`,
+  `SKIP_NETHACKW=Y`, an empty `RESTARGET` (the makefile hard-codes a
+  32-bit x86 resource) and, for clang, its K&R pointer checks relaxed:
+  `EvilHack.exe` itself built and linked on both. The data did not:
+  the prebuilt level-compiler parser in `sys/share` does not read
+  EvilHack's changed `dungeon.def` ("syntax error" at line 3), and
+  generating it with MSYS2's bison and flex stopped in the makefile's
+  cmd-style steps (`chdir` lines in `win/win32/levstuff-mingw32.mak`,
+  under both `sh` and `cmd.exe`). Getting further means reworking that
+  part of the makefile for MSYS2, a port of its own.
+
