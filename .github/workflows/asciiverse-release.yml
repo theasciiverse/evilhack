@@ -10,7 +10,10 @@
 #
 # Tags look like v0.9.3-av.1: upstream's version, then our packaging release.
 # Linux builds are fully static (Alpine); macOS builds both architectures on
-# one runner against the system's ncurses. No Windows build yet.
+# one runner against the system's ncurses. Windows x64 and ARM64: upstream's
+# console port (sys/winnt/Makefile.gcc, run from cmd in MSYS2's toolchains),
+# with the level and dungeon parsers made by bison and flex first
+# (asciiverse/win-parsers.sh); evilhack-<target>.zip.
 
 name: release
 
@@ -103,8 +106,80 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*
 
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-gnu, runner: windows-2025, sys: UCRT64, pkg: mingw-w64-ucrt-x86_64, cc: gcc, cxx: g++, dir: ucrt64 }
+          - { target: aarch64-pc-windows-gnu, runner: windows-11-arm, sys: CLANGARM64, pkg: mingw-w64-clang-aarch64, cc: clang, cxx: clang++, dir: clangarm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: pwsh
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: ${{ matrix.sys }}
+          update: false
+          install: bison flex zip ${{ matrix.pkg }}-${{ matrix.cc }} ${{ matrix.pkg }}-make
+
+      - name: Parsers, vaults.dat, test and ls
+        shell: msys2 {0}
+        run: |
+          sh asciiverse/win-parsers.sh
+          # levcomp writes vaults.dat where it runs (src): there is no
+          # PREFIX on Windows. Move it to dat with the .lev files, where
+          # the dlb step looks for it.
+          sed -i 's#^\t\$(subst /,\\,del \*\.lev)$#&\n\t$(subst /,\\,if exist vaults.dat move vaults.dat $(DAT))#' sys/winnt/Makefile.gcc
+          grep -n -A1 'del \*\.lev' sys/winnt/Makefile.gcc
+          # Makefile.gcc's recipes are cmd.exe's (copy, if exist) but use
+          # test and ls too; with sh.exe on PATH make would use sh, so the
+          # two come from a folder of their own
+          t=$(cygpath -u "$RUNNER_TEMP")/unixtools; mkdir -p "$t"
+          cp /usr/bin/test.exe /usr/bin/ls.exe /usr/bin/msys-*.dll "$t/"
+
+      - name: Build (cmd, as sys/winnt/Install.nt says)
+        shell: cmd
+        run: |
+          set "PATH=${{ steps.msys2.outputs.msys2-location }}\${{ matrix.dir }}\bin;%RUNNER_TEMP%\unixtools;C:\Windows\system32;C:\Windows"
+          where sh 2>nul && echo sh.exe found: make would use it && exit /b 1
+          cd sys\winnt || exit /b 1
+          call nhsetup.bat < nul || exit /b 1
+          cd ..\..\src || exit /b 1
+          if "${{ matrix.cc }}"=="clang" (set "XF=-Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types") else (set "XF=")
+          mingw32-make -f Makefile.gcc TRAVIS_COMPILER=1 cc=${{ matrix.cc }} cxx=${{ matrix.cxx }} link=${{ matrix.cc }} TARGET_CPU=x64 SKIP_NETHACKW=Y DEBUGINFO=N RESTARGET= "cflags=-mms-bitfields $(INCLDIR) -std=gnu11 %XF%" install > ..\build.log 2>&1
+          set rc=%errorlevel%
+          if not "%rc%"=="0" type ..\build.log
+          dir ..\binary
+          exit /b %rc%
+
+      - name: Package for av
+        shell: msys2 {0}
+        run: |
+          # evilhack.exe at the top, where av looks for it, with upstream's
+          # install folder (nhdat, sysconf.template and the rest) beside it
+          mkdir -p stage dist
+          cp -R binary/. stage/
+          mv stage/EvilHack.exe stage/evilhack.exe
+          strip stage/evilhack.exe 2>/dev/null || llvm-strip stage/evilhack.exe
+          cp PATCHES.md stage/
+          (objdump -p stage/evilhack.exe 2>/dev/null || llvm-objdump -p stage/evilhack.exe) | sed -n 's/^[[:space:]]*DLL Name: /  /p'
+          ls -l stage
+          (cd stage && zip -qr "../dist/$ID-${{ matrix.target }}.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
   release:
-    needs: [linux, macos]
+    needs: [linux, macos, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

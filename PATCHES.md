@@ -52,20 +52,33 @@ dumplogs go to the playground's `dumplog/` folder; the server-only lines
 (live log, HTML dumps, gdb paths) and the hardfought support line are
 left out. Your own options go in `~/.evilhackrc`.
 
-## Not built
+## Windows (x64 and ARM64, since v0.9.3-av.3)
 
-- Windows (tried 2026-12-22, not built): EvilHack's Windows console
-  port builds with NetHack 3.6's `sys/winnt/Makefile.gcc`, run from cmd
-  as `sys/winnt/Install.nt` says (`nhsetup.bat`, then `mingw32-make -f
-  Makefile.gcc install`). Five CI rounds on `windows-2025` (MSYS2 UCRT64
-  gcc) and `windows-11-arm` (CLANGARM64 clang), with `TARGET_CPU=x64`,
-  `SKIP_NETHACKW=Y`, an empty `RESTARGET` (the makefile hard-codes a
-  32-bit x86 resource) and, for clang, its K&R pointer checks relaxed:
-  `EvilHack.exe` itself built and linked on both. The data did not:
-  the prebuilt level-compiler parser in `sys/share` does not read
-  EvilHack's changed `dungeon.def` ("syntax error" at line 3), and
-  generating it with MSYS2's bison and flex stopped in the makefile's
-  cmd-style steps (`chdir` lines in `win/win32/levstuff-mingw32.mak`,
-  under both `sh` and `cmd.exe`). Getting further means reworking that
-  part of the makefile for MSYS2, a port of its own.
+Upstream's own Windows console port (the tty interface on the Win32
+console, `sys/winnt`), built in the release workflow with NetHack 3.6's
+`sys/winnt/Makefile.gcc` from cmd, as `sys/winnt/Install.nt` says
+(`nhsetup.bat`, then the `install` target), with MSYS2's toolchains:
+UCRT64 gcc on `windows-2025` for x64, CLANGARM64 clang on
+`windows-11-arm` for ARM64 (its K&R-era pointer checks are warnings).
+No GUI (`SKIP_NETHACKW=Y`), no tiles. Archives are
+`evilhack-<target>.zip`: upstream's install folder (`nhdat093`,
+`sysconf.template`, `symbols.template`, the Guidebook, the licence) with
+`evilhack.exe` at the top. Saves go to `%LOCALAPPDATA%`, scores and bones
+to `%PROGRAMDATA%`, the folders the Windows port uses when no `sysconf`
+beside the program asks for portable paths. The source is unchanged;
+what the build needed:
 
+- `asciiverse/win-parsers.sh`: the level and dungeon compilers' parsers
+  are made with bison and flex, as `sys/unix/Makefile.utl` makes them.
+  The prebuilt copies in `sys/share` are NetHack 3.6's and stop at
+  EvilHack's `dungeon.def` ("syntax error" at line 3), and the
+  makefile's own steps for making them are cmd-only.
+- `levcomp` writes `vaults.dat` (EvilHack's random vault list) where it
+  runs, as there is no `PREFIX` on Windows; the workflow adds one line to
+  `Makefile.gcc`'s level step that moves it to `dat`, where the data
+  file is packed from.
+- The makefile's recipes are cmd's (`copy`, `if exist`) but also call
+  `test` and `ls`; MSYS2's two are put on the path from a folder of
+  their own, without `sh.exe`, which would make make use sh.
+- `TARGET_CPU=x64` and an empty `RESTARGET` (the makefile hard-codes a
+  32-bit x86 resource).
